@@ -256,7 +256,7 @@ exports.updateLoggedUserData = async (req, res) => {
 
 exports.getAllUsers = async (req, res) => {
   try {
-    const users = await User.find();
+    const users = await User.find().select("-password");
     res.status(200).json({
       status: "success",
       results: users.length,
@@ -280,5 +280,72 @@ exports.verifyToken = async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ status: "error", message: err.message });
+  }
+};
+
+exports.getUserById = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id).select("-password");
+    if (!user) {
+      return res.status(404).json({
+        status: "fail",
+        message: "لا يوجد مستخدم بهذا الـ ID",
+      });
+    }
+    res.status(200).json({
+      status: "success",
+      data: { user },
+    });
+  } catch (err) {
+    res.status(400).json({ status: "error", message: err.message });
+  }
+};
+
+exports.updateUserById = async (req, res) => {
+  try {
+    const allowedFields = {};
+    if (req.body.name) allowedFields.name = req.body.name;
+    if (req.body.email) allowedFields.email = req.body.email;
+    if (req.body.role) allowedFields.role = req.body.role;
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.params.id,
+      allowedFields,
+      { new: true, runValidators: true },
+    ).select("-password");
+
+    if (!updatedUser) {
+      return res.status(404).json({
+        status: "fail",
+        message: "لا يوجد مستخدم بهذا الـ ID",
+      });
+    }
+
+    res.status(200).json({
+      status: "success",
+      message: "تم تحديث بيانات المستخدم بنجاح",
+      data: { user: updatedUser },
+    });
+  } catch (err) {
+    res.status(400).json({ status: "error", message: err.message });
+  }
+};
+
+exports.deleteUserById = async (req, res) => {
+  try {
+    const deletedUser = await User.findByIdAndDelete(req.params.id);
+    if (!deletedUser) {
+      return res.status(404).json({
+        status: "fail",
+        message: "لا يوجد مستخدم بهذا الـ ID",
+      });
+    }
+
+    res.status(200).json({
+      status: "success",
+      message: "تم حذف المستخدم بنجاح",
+    });
+  } catch (err) {
+    res.status(400).json({ status: "error", message: err.message });
   }
 };

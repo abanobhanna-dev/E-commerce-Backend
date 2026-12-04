@@ -19,7 +19,24 @@ exports.createCashOrder = async (req, res) => {
       });
     }
 
-    // 2) حساب السعر الإجمالي (مع مراعاة وجود سعر بعد الخصم إن وجد)
+    // 2) التحقق من توفر الكمية في المخزون لكل منتج قبل إنشاء الطلب
+    for (const item of cart.cartItems) {
+      const product = await Product.findById(item.product);
+      if (!product) {
+        return res.status(404).json({
+          status: "fail",
+          message: `منتج غير موجود في قاعدة البيانات: ${item.product}`,
+        });
+      }
+      if (typeof product.stock === "number" && product.stock < item.quantity) {
+        return res.status(400).json({
+          status: "fail",
+          message: `الكمية المطلوبة للمنتج "${product.title}" غير متوفرة في المخزون (المتاح: ${product.stock})`,
+        });
+      }
+    }
+
+    // 3) حساب السعر الإجمالي (مع مراعاة وجود سعر بعد الخصم إن وجد)
     const taxPrice = 0;
     const shippingPrice = 0;
     const itemsPrice =
@@ -29,7 +46,7 @@ exports.createCashOrder = async (req, res) => {
 
     const totalOrderPrice = itemsPrice + taxPrice + shippingPrice;
 
-    // 3) إنشاء الأوردر كاش
+    // 4) إنشاء الأوردر كاش
     const order = await Order.create({
       user: req.user._id,
       cartItems: cart.cartItems.map((item) => ({
@@ -46,7 +63,7 @@ exports.createCashOrder = async (req, res) => {
       isDelivered: false,
     });
 
-    // 4) خصم الكميات من مخزون المنتجات وتفريغ السلة بعد إنشاء الأوردر
+    // 5) خصم الكميات من مخزون المنتجات وحذف السلة المستخدمة
     if (order) {
       const bulkOps = cart.cartItems.map((item) => ({
         updateOne: {
@@ -56,7 +73,7 @@ exports.createCashOrder = async (req, res) => {
       }));
 
       await Product.bulkWrite(bulkOps);
-      await Cart.findOneAndDelete({ user: req.user._id });
+      await Cart.findByIdAndDelete(cart._id);
     }
 
     res.status(201).json({
@@ -94,7 +111,7 @@ exports.getUserOrders = async (req, res) => {
 
 // @desc    Get all orders
 // @route   GET /api/v1/orders
-// @access  Protected/Admin-User
+// @access  Protected/Admin
 exports.getAllOrders = async (req, res) => {
   try {
     const orders = await Order.find()
@@ -170,14 +187,19 @@ exports.updateOrderToPaid = async (req, res) => {
       });
     }
 
-    order.isPaid = true;
-    order.paidAt = Date.now();
+    const nextPaidState =
+      typeof req.body?.isPaid === "boolean" ? req.body.isPaid : true;
+
+    order.isPaid = nextPaidState;
+    order.paidAt = nextPaidState ? Date.now() : undefined;
 
     const updatedOrder = await order.save();
 
     res.status(200).json({
       status: "success",
-      message: "تم تحديث حالة الدفع بنجاح",
+      message: nextPaidState
+        ? "تم تحديث حالة الدفع بنجاح"
+        : "تم إلغاء حالة الدفع",
       data: {
         order: updatedOrder,
       },
@@ -201,14 +223,19 @@ exports.updateOrderToDelivered = async (req, res) => {
       });
     }
 
-    order.isDelivered = true;
-    order.deliveredAt = Date.now();
+    const nextDeliveredState =
+      typeof req.body?.isDelivered === "boolean" ? req.body.isDelivered : true;
+
+    order.isDelivered = nextDeliveredState;
+    order.deliveredAt = nextDeliveredState ? Date.now() : undefined;
 
     const updatedOrder = await order.save();
 
     res.status(200).json({
       status: "success",
-      message: "تم تحديث حالة التوصيل بنجاح",
+      message: nextDeliveredState
+        ? "تم تحديث حالة التوصيل بنجاح"
+        : "تم تحديث حالة التوصيل",
       data: {
         order: updatedOrder,
       },

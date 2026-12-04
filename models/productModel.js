@@ -48,6 +48,10 @@ const productSchema = new mongoose.Schema(
       ref: "Category",
       required: [true, "المنتج يجب أن يتبع لقسم معين"],
     },
+    brand: {
+      type: mongoose.Schema.ObjectId,
+      ref: "Brand",
+    },
     ratingsAverage: {
       type: Number,
       min: [1, "التقييم لا يقل عن 1"],
