@@ -9,19 +9,60 @@ const app = express();
 app.use(express.json({ limit: "10kb" }));
 app.use(cors());
 
-// اتصال قاعدة البيانات
 const PORT = process.env.PORT || 5000;
 const MONGO_URI =
   process.env.MONGO_URI || "mongodb://localhost:27017/ecommerce-project";
 
-mongoose
-  .connect(MONGO_URI)
-  .then(() => console.log("✅ Database Connected Successfully!"))
-  .catch((err) => console.log("❌ Database Connection Error:", err));
+// إعداد اتصال MongoDB متوافق مع بيئة Vercel Serverless
+let cached = global.mongoose;
+if (!cached) {
+  cached = global.mongoose = { conn: null, promise: null };
+}
+
+async function connectDB() {
+  if (cached.conn) {
+    return cached.conn;
+  }
+
+  if (!cached.promise) {
+    cached.promise = mongoose
+      .connect(MONGO_URI, {
+        serverSelectionTimeoutMS: 5000,
+        bufferCommands: false,
+      })
+      .then((mongooseInstance) => {
+        console.log("✅ Database Connected Successfully!");
+        return mongooseInstance;
+      });
+  }
+
+  try {
+    cached.conn = await cached.promise;
+  } catch (err) {
+    cached.promise = null;
+    throw err;
+  }
+
+  return cached.conn;
+}
 
 // تجربة راوت افتتاحي
 app.get("/", (req, res) => {
   res.json({ message: "Server is running successfully!" });
+});
+
+// التأكد من اكتمال الاتصال بقاعدة البيانات قبل دخول أي API Route
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    console.error("❌ Database Connection Error:", err.message);
+    res.status(500).json({
+      status: "error",
+      message: `Database connection failed: ${err.message}`,
+    });
+  }
 });
 
 // Mounting Routes
@@ -56,9 +97,16 @@ app.use((err, req, res, next) => {
 
 // تشغيل السيرفر محلياً، وتصدير app لبيئة Vercel Serverless
 if (!process.env.VERCEL) {
-  app.listen(PORT, () => {
-    console.log(`🚀 Server is running on port ${PORT}`);
-  });
+  connectDB()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`🚀 Server is running on port ${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error("❌ Failed to start server:", err.message);
+      process.exit(1);
+    });
 }
 
 module.exports = app;
